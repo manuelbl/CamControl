@@ -73,8 +73,8 @@ mkdir -p "$OUT/dmg"
 cp -R "$OUT/export/CamControl.app" "$OUT/dmg/"
 ln -s /Applications "$OUT/dmg/Applications"
 
-hdiutil create -volname "CamControl" -srcfolder "$OUT/dmg" \
-    -ov -format ULFO "$OUT/CamControl-$VERSION.dmg"
+diskutil image create from --format ULFO --volumeName "CamControl" \
+    "$OUT/dmg" "$OUT/CamControl-$VERSION.dmg"
 ```
 
 ## 6. Sign the DMG
