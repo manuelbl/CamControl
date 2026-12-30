@@ -3,7 +3,7 @@
 //
 //  App entry point. Owns the app-scoped collaborators: the one shared ProfileStore and
 //  the window-independent ReapplyService, wired to the AppModel so a background reapply
-//  refreshes the camera on screen.
+//  refreshes the camera on screen. Also decides whether the main window opens at launch.
 //
 
 import AppKit
@@ -11,6 +11,7 @@ import SwiftUI
 
 @main
 struct CamControlApp: App {
+    @NSApplicationDelegateAdaptor private var appDelegate: AppDelegate
     @State private var model: AppModel
     /// Kept alive for the app's lifetime — reapply-on-connect must run with no window
     /// open (menu-bar accessory mode). Nil only in the SwiftUI preview host.
@@ -29,11 +30,15 @@ struct CamControlApp: App {
         service.onReapplied = { key in model.reapplyDidApply(to: key) }
         service.start()
         model.start()
-        // Save an edit still waiting for its settle read-back before the process exits.
+        // Keep the recorded window state, and save an edit still waiting for its settle
+        // read-back, before the process exits.
         NotificationCenter.default.addObserver(
             forName: NSApplication.willTerminateNotification, object: nil, queue: .main
         ) { _ in
-            MainActor.assumeIsolated { model.flushPendingSave() }
+            MainActor.assumeIsolated {
+                DockPresence.isTerminating = true
+                model.flushPendingSave()
+            }
         }
         _model = State(initialValue: model)
         _reapplyService = State(initialValue: service)
@@ -47,16 +52,68 @@ struct CamControlApp: App {
         // Window size limits come from ContentView's frame bounds: fixed width, height
         // user-resizable above a floor.
         .windowResizability(.contentSize)
+        // `AppDelegate` alone decides whether the window opens at launch.
+        .defaultLaunchBehavior(.suppressed)
+        .restorationBehavior(.disabled)
 
         // Always visible — the app's stable home, and the only handle on it while the main
         // window is closed and the app is a Dock-less accessory.
-        MenuBarExtra("CamControl", image: "StatusIcon") {
+        MenuBarExtra {
             MenuBarMenu()
+        } label: {
+            StatusItemLabel(appDelegate: appDelegate)
         }
 
         Settings {
             SettingsView()
         }
+    }
+}
+
+/// Decides when the main window opens without the user picking it from the menu: on a manual
+/// launch, on reopening the running app (e.g. from the Dock or Finder), and on a launch at
+/// login if the window was open when the app last ran.
+@MainActor @Observable
+final class AppDelegate: NSObject, NSApplicationDelegate {
+    /// Incremented to ask `StatusItemLabel` to open the main window.
+    private(set) var openRequests = 0
+
+    func applicationDidFinishLaunching(_ notification: Notification) {
+        if !Self.isLoginLaunch {
+            openRequests += 1
+        } else if DockPresence.wasMainWindowOpen {
+            DockPresence.activatesOnNextShow = false
+            openRequests += 1
+        }
+    }
+
+    func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows: Bool) -> Bool {
+        openRequests += 1
+        return true
+    }
+
+    /// Whether macOS launched the app as a login item. Only valid while
+    /// `applicationDidFinishLaunching` runs, when the launch Apple event is current.
+    private static var isLoginLaunch: Bool {
+        guard let event = NSAppleEventManager.shared().currentAppleEvent else { return false }
+        return event.eventID == kAEOpenApplication
+            && event.paramDescriptor(forKeyword: keyAEPropData)?.enumCodeValue
+                == keyAELaunchedAsLogInItem
+    }
+}
+
+/// The status item's icon. As the one view that exists from launch on, it also carries out the
+/// app delegate's requests to open the main window (`openWindow` is only available to views).
+private struct StatusItemLabel: View {
+    let appDelegate: AppDelegate
+    @Environment(\.openWindow) private var openWindow
+
+    var body: some View {
+        Image("StatusIcon")
+            .accessibilityLabel("CamControl")
+            .onChange(of: appDelegate.openRequests, initial: true) { _, requests in
+                if requests > 0 { openWindow(id: "main") }
+            }
     }
 }
 

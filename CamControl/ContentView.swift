@@ -12,6 +12,10 @@ struct ContentView: View {
     @Environment(\.scenePhase) private var scenePhase
     @Environment(\.openURL) private var openURL
     @State private var showingResetAlert = false
+    /// True while the window was opened without taking focus (launch at login) and the app hasn't
+    /// been activated since. The preview stays off so the camera doesn't turn on unprompted;
+    /// `scenePhase` can't tell, as it is also active for a window shown without focus.
+    @State private var awaitingActivation = false
     /// Bottom edge of the camera picker row in window coordinates; the empty state starts below it.
     @State private var pickerRowBottom: CGFloat = 0
 
@@ -45,7 +49,8 @@ struct ContentView: View {
             await model.requestCameraAccessIfNeeded()
         }
         .onAppear {
-            model.setPreviewActive(scenePhase == .active)
+            awaitingActivation = !DockPresence.activatesOnNextShow
+            model.setPreviewActive(scenePhase == .active && !awaitingActivation)
             DockPresence.mainWindowVisible(true)
         }
         .onDisappear {
@@ -53,7 +58,13 @@ struct ContentView: View {
             DockPresence.mainWindowVisible(false)
         }
         .onChange(of: scenePhase) { _, phase in
-            model.setPreviewActive(phase == .active)
+            model.setPreviewActive(phase == .active && !awaitingActivation)
+        }
+        .onReceive(NotificationCenter.default.publisher(
+            for: NSApplication.didBecomeActiveNotification)) { _ in
+            guard awaitingActivation else { return }
+            awaitingActivation = false
+            model.setPreviewActive(scenePhase == .active)
         }
         // A newly plugged camera can steal the selection while the Reset confirmation is
         // up; dismiss it so a confirmed reset can't land on a different camera than named.

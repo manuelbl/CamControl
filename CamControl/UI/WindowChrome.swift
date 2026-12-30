@@ -31,17 +31,34 @@ enum WindowMetrics {
 }
 
 /// Dock presence follows the main window (spec: regular app while it's open, menu-bar
-/// accessory once it's closed). Driven from the main content view's appear/disappear —
-/// not `scenePhase`, which also fires on mere app deactivation — so only an actual window
-/// close drops the Dock icon. The Settings window deliberately never changes the policy.
+/// accessory while it's closed; `LSUIElement` makes the app start as an accessory). Driven
+/// from the main content view's appear/disappear — not `scenePhase`, which also fires on mere
+/// app deactivation — so only an actual window close drops the Dock icon. The Settings window
+/// deliberately never changes the policy.
 @MainActor
 enum DockPresence {
+    private static let openKey = "MainWindowOpen"
+
+    /// Whether the main window was open when the app last ran. False if never recorded.
+    static var wasMainWindowOpen: Bool { UserDefaults.standard.bool(forKey: openKey) }
+
+    /// Set to false to let the next window show up without taking focus (launch at login).
+    static var activatesOnNextShow = true
+
+    /// Set once the app is quitting. SwiftUI tears the window down as part of quitting; that
+    /// doesn't count as closing it.
+    static var isTerminating = false
+
     static func mainWindowVisible(_ visible: Bool) {
-        guard !ProcessInfo.isRunningForPreviews else { return }
+        guard !ProcessInfo.isRunningForPreviews, !isTerminating else { return }
+        UserDefaults.standard.set(visible, forKey: openKey)
         NSApp.setActivationPolicy(visible ? .regular : .accessory)
         // Coming out of accessory mode (menu bar → Open) the fresh window isn't made key
         // on its own; activate to bring it to the front.
-        if visible { NSApp.activate() }
+        if visible {
+            if activatesOnNextShow { NSApp.activate() }
+            activatesOnNextShow = true
+        }
     }
 }
 

@@ -192,7 +192,14 @@ The code for communicating with USB cameras lives in `CamControl/UVC` (pure Swif
 - Settings must reapply on camera connect even when the app isn't in the foreground, so the app
   keeps running after its window is closed (menu bar accessory) rather than quitting.
 - Dock presence toggles dynamically: regular app (Dock icon, normal window) while the window is
-  open; accessory (menu bar only, no Dock icon) once it's closed.
+  open; accessory (menu bar only, no Dock icon) while it's closed. The app starts as an accessory
+  (`LSUIElement`).
+- A manual launch, or reopening the running app (Finder, Dock), always shows the main window. A
+  launch at login shows it only if it was open when the app last exited; if nothing is recorded, it
+  stays hidden. Minimized and hidden (Cmd+H) windows count as open. The app keeps this state itself,
+  so the macOS "Reopen windows when logging back in" option has no effect on it.
+- A window shown at login doesn't take focus, and its live preview stays off until the app is first
+  activated, so the camera doesn't turn on unprompted.
 - Menu bar icon shows a dropdown: Open CamControl, About CamControl, Settings…, Quit CamControl.
 - "Launch at Login" (via `SMAppService`) is off by default; the user opts in via a toggle in a
   standard Settings scene (Cmd+,), per Apple HIG guidance against silently adding login items.
